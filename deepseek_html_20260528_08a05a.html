@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <title>Galaxia del Amor - Para ti</title>
+    <style>
+        body, html {
+            margin: 0;
+            height: 100%;
+            background: #000;
+            overflow: hidden;
+            font-family: 'Segoe UI', 'Arial', sans-serif;
+        }
+        canvas {
+            display: block;
+        }
+        /* Controles flotantes personalizados */
+        .player {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 90%;
+            max-width: 600px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 18px;
+            border: 2px solid #ff66cc;
+            border-radius: 999px;
+            background: rgba(0,0,0,0.6);
+            backdrop-filter: blur(8px);
+            box-shadow: 0 0 20px #ff66cc, 0 0 40px #ff3399;
+            z-index: 1000;
+            font-family: 'Segoe UI', Arial, sans-serif;
+            color: white;
+            font-size: 14px;
+        }
+        .player button {
+            background: rgba(0,0,0,0.6);
+            border: none;
+            color: #ffccff;
+            font-size: 24px;
+            cursor: pointer;
+            filter: drop-shadow(0 0 8px #ff66aa);
+            transition: transform 0.2s, filter 0.2s;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .player button:hover {
+            transform: scale(1.15);
+            filter: drop-shadow(0 0 12px #ff3399);
+            background: rgba(255,80,120,0.3);
+        }
+        .progress {
+            flex-grow: 1;
+            height: 8px;
+            background: rgba(255,200,220,0.3);
+            border-radius: 999px;
+            overflow: hidden;
+            cursor: pointer;
+            position: relative;
+        }
+        .progress-bar {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #ff99cc, #ff66aa, #ff3399, #ff66cc);
+            background-size: 300% 100%;
+            border-radius: 999px;
+            box-shadow: 0 0 10px #ff66aa;
+            animation: flowing 3s ease infinite;
+        }
+        @keyframes flowing {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+        .time {
+            min-width: 74px;
+            text-align: right;
+            font-size: 12px;
+            font-weight: bold;
+            letter-spacing: 0.5px;
+            color: #ffe6f0;
+            text-shadow: 0 0 6px #ff66aa;
+        }
+        /* pequeño mensaje flotante de dedicatoria */
+        .dedicatoria {
+            position: fixed;
+            top: 15px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            font-size: 18px;
+            font-weight: bold;
+            color: #ffe0f0;
+            text-shadow: 0 0 12px #ff3399;
+            background: rgba(0,0,0,0.4);
+            backdrop-filter: blur(4px);
+            padding: 8px 16px;
+            width: fit-content;
+            margin: 0 auto;
+            border-radius: 50px;
+            font-family: 'Segoe UI', cursive;
+            pointer-events: none;
+            z-index: 1000;
+            letter-spacing: 1px;
+            white-space: nowrap;
+        }
+        @media (max-width: 600px) {
+            .dedicatoria { font-size: 14px; white-space: nowrap; top: 10px; }
+            .player button { width: 36px; height: 36px; font-size: 20px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="dedicatoria" id="dedicatoriaText">✨ Para mi amor, con toda la galaxia ✨</div>
+    <canvas id="c"></canvas>
+    <div class="player">
+        <button id="play">▶️</button>
+        <div class="progress" id="progress">
+            <div class="progress-bar" id="progress-bar"></div>
+        </div>
+        <div class="time" id="time">0:00 / 0:00</div>
+    </div>
+    <audio id="audio" loop>
+        <!-- Música romántica tipo lo-fi / love, alojada en Dropbox (la misma URL pero adaptable) 
+             Si el enlace expira, puedes cambiarlo por cualquier MP3. -->
+        <source src="https://www.dropbox.com/scl/fi/qfv28rqu6b36jwusao4x4/Love.MP3?rlkey=ptjd053374f028aa4jfcfrfxn&st=1j0j51eo&raw=1" type="audio/mpeg">
+    </audio>
+
+    <!-- Three.js CDN estable -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.128.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        // ---- Elementos DOM ----
+        const audio = document.getElementById("audio");
+        const playBtn = document.getElementById("play");
+        const progressDiv = document.getElementById("progress");
+        const progressBar = document.getElementById("progress-bar");
+        const timeDisplay = document.getElementById("time");
+        
+        let isPlaying = false;
+        
+        function formatTime(sec) {
+            if (!isFinite(sec) || isNaN(sec)) return "0:00";
+            const mins = Math.floor(sec / 60);
+            const secs = Math.floor(sec % 60);
+            return `${mins}:${secs.toString().padStart(2, "0")}`;
+        }
+        
+        playBtn.addEventListener("click", async () => {
+            if (isPlaying) {
+                audio.pause();
+                playBtn.textContent = "▶️";
+                isPlaying = false;
+            } else {
+                try {
+                    await audio.play();
+                    playBtn.textContent = "⏸️";
+                    isPlaying = true;
+                } catch(e) { console.log("Error al reproducir:", e); }
+            }
+        });
+        
+        audio.addEventListener("timeupdate", () => {
+            const percent = (audio.currentTime / audio.duration) * 100;
+            progressBar.style.width = (isFinite(percent) ? percent : 0) + "%";
+            timeDisplay.textContent = formatTime(audio.currentTime) + " / " + formatTime(audio.duration);
+        });
+        
+        progressDiv.addEventListener("click", (e) => {
+            const rect = progressDiv.getBoundingClientRect();
+            const clickX = (e.clientX - rect.left) / rect.width;
+            if (isFinite(audio.duration)) {
+                audio.currentTime = clickX * audio.duration;
+            }
+        });
+        
+        // ----- Setup Three.js escena romántica mejorada -----
+        const canvas = document.getElementById("c");
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        
+        const scene = new THREE.Scene();
+        // Fondo galáctico con textura de estrellas (cargamos una textura nebula desde github raw)
+        const textureLoader = new THREE.TextureLoader();
+        const spaceTexture = textureLoader.load("https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/textures/cube/space/px.jpg");
+        scene.background = spaceTexture;
+        
+        // Cámara con perspectiva
+        const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 5000);
+        
+        // Variables de control: rotación y zoom
+        let targetDist = 320;
+        let currentDist = 320;
+        let rotX = 0.25;
+        let rotY = 0.0;
+        
+        // ---- 1. Fondo de estrellas (puntos esféricos) ----
+        const starCount = 2800;
+        const starGeometry = new THREE.BufferGeometry();
+        const starPositions = new Float32Array(starCount * 3);
+        for (let i = 0; i < starCount; i++) {
+            const radius = 900 + Math.random() * 700;
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(2 * Math.random() - 1);
+            starPositions[i*3] = radius * Math.sin(phi) * Math.cos(theta);
+            starPositions[i*3+1] = radius * Math.cos(phi);
+            starPositions[i*3+2] = radius * Math.sin(phi) * Math.sin(theta);
+        }
+        starGeometry.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
+        const starMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, transparent: true, opacity: 0.7 });
+        const starsField = new THREE.Points(starGeometry, starMaterial);
+        scene.add(starsField);
+        
+        // ---- Núcleo central: Corazón brillante y esfera de amor ----
+        const coreMat = new THREE.MeshStandardMaterial({ color: 0xff44aa, emissive: 0xaa2266, emissiveIntensity: 0.6, roughness: 0.3, metalness: 0.8 });
+        const coreSphere = new THREE.Mesh(new THREE.SphereGeometry(42, 96, 96), coreMat);
+        scene.add(coreSphere);
+        
+        // Textura personalizada "TE AMO ❤️" y un sprite giratorio
+        function createHeartTextTexture(message, color1 = "#ff66cc", color2 = "#ff2266") {
+            const canvasTex = document.createElement("canvas");
+            canvasTex.width = 512;
+            canvasTex.height = 512;
+            const ctx = canvasTex.getContext("2d");
+            ctx.clearRect(0, 0, canvasTex.width, canvasTex.height);
+            ctx.font = "bold 90px 'Segoe UI', 'Arial', 'Comic Neue'";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            // Degradado para el texto
+            const grad = ctx.createLinearGradient(100, 200, 412, 312);
+            grad.addColorStop(0, color1);
+            grad.addColorStop(1, color2);
+            ctx.fillStyle = grad;
+            ctx.shadowColor = "#ff88cc";
+            ctx.shadowBlur = 40;
+            ctx.fillText(message, canvasTex.width/2, canvasTex.height/2);
+            // Añadir pequeños corazones decorativos
+            ctx.font = "60px 'Segoe UI'";
+            ctx.fillStyle = "#ff99dd";
+            ctx.fillText("❤️", 80, 100);
+            ctx.fillText("❤️", 400, 420);
+            ctx.fillText("✨", 380, 80);
+            return new THREE.CanvasTexture(canvasTex);
+        }
+        
+        const textSpriteMat = new THREE.SpriteMaterial({ map: createHeartTextTexture("TE AMO ❤️", "#ff88dd", "#ff4488"), transparent: true });
+        const centerSprite = new THREE.Sprite(textSpriteMat);
+        centerSprite.scale.set(68, 68, 1);
+        centerSprite.position.set(0, 0, 0);
+        scene.add(centerSprite);
+        
+        // Anillo de brillo pulsante (glow)
+        function createGlowTexture(size = 512, colorStart = "255,120,180", colorMid = "255,60,100") {
+            const canvasGlow = document.createElement("canvas");
+            canvasGlow.width = canvasGlow.height = size;
+            const ctx = canvasGlow.getContext("2d");
+            const gradient = ctx.createRadialGradient(size/2, size/2, size*0.05, size/2, size/2, size*0.5);
+            gradient.addColorStop(0, `rgba(${colorStart}, 0.95)`);
+            gradient.addColorStop(0.4, `rgba(${colorMid}, 0.7)`);
+            gradient.addColorStop(0.7, `rgba(255,80,120, 0.3)`);
+            gradient.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, size, size);
+            return new THREE.CanvasTexture(canvasGlow);
+        }
+        
+        const glowMat = new THREE.SpriteMaterial({ map: createGlowTexture(512, "255,150,200", "255,70,130"), transparent: true, blending: THREE.AdditiveBlending });
+        const glowSprite = new THREE.Sprite(glowMat);
+        glowSprite.scale.set(520, 520, 1);
+        scene.add(glowSprite);
+        
+        // Anillos alrededor del núcleo (anillos de energía)
+        function createRingTexture(innerR = 0.2, outerR = 0.8) {
+            const canvasRing = document.createElement("canvas");
+            canvasRing.width = 512;
+            canvasRing.height = 512;
+            const ctx = canvasRing.getContext("2d");
+            ctx.translate(256, 256);
+            const grad = ctx.createRadialGradient(0, 0, 50, 0, 0, 220);
+            grad.addColorStop(0, "rgba(255,180,220,1)");
+            grad.addColorStop(0.4, "rgba(255,100,150,0.9)");
+            grad.addColorStop(0.7, "rgba(255,50,80,0.5)");
+            grad.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(0, 0, 240, 0, 2*Math.PI);
+            ctx.arc(0, 0, 70, 0, 2*Math.PI, true);
+            ctx.fill();
+            return new THREE.CanvasTexture(canvasRing);
+        }
+        
+        const ringMaterial = new THREE.MeshBasicMaterial({ map: createRingTexture(), transparent: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+        const ringOuter = new THREE.Mesh(new THREE.RingGeometry(55, 96, 128), ringMaterial);
+        const ringInner = new THREE.Mesh(new THREE.RingGeometry(82, 115, 128), ringMaterial);
+        ringOuter.rotation.x = Math.PI / 2;
+        ringInner.rotation.x = Math.PI / 2 + 0.2;
+        ringOuter.rotation.z = 0.3;
+        scene.add(ringOuter);
+        scene.add(ringInner);
+        
+        // ---- Frases de amor flotantes (textos en 3D con sprites) ----
+        const loveMessages = [
+            "💖 Mi Corazón", "🌹 Eres mi luz", "✨ Brillante como estrella", "🌙 Luna de mi vida", 
+            "💫 Universo tuyo", "🔥 Pasión eterna", "🌸 Mi sueño hecho realidad", "🌊 Mar de amor",
+            "👑 Princesa mía", "🎶 Melodía perfecta", "🌺 Flor única", "🌈 Arcoíris de alegría", 
+            "💕 Eres mi todo", "⭐ Mi estrella guía", "🌻 Días felices", "💎 Tesoro infinito",
+            "🍀 Mi suerte", "🎀 Ternura infinita", "🕊️ Paz a tu lado", "🌴 Paraíso contigo",
+            "❤️ Te amo más", "💌 Cada día", "🤗 Abrazos sin fin", "🌟 Brillas con luz propia",
+            "🌌 Nuestro universo", "🎉 Eres mi fiesta", "🍬 Dulce amor", "🌅 Amanecer a tu lado"
+        ];
+        // duplicar para tener más variedad
+        const allMessages = [...loveMessages, ...loveMessages.slice(0, 20)];
+        const textGroup = new THREE.Group();
+        scene.add(textGroup);
+        
+        const pastelColors = ["#ff99cc", "#ffbb77", "#77ffaa", "#aaccff", "#ffaa88", "#dd88ff", "#66ffc4", "#ff66b5"];
+        
+        allMessages.forEach((msg, idx) => {
+            const canvasText = document.createElement("canvas");
+            canvasText.width = 512;
+            canvasText.height = 128;
+            const ctx = canvasText.getContext("2d");
+            ctx.fillStyle = "rgba(0,0,0,0)";
+            ctx.fillRect(0, 0, canvasText.width, canvasText.height);
+            ctx.font = "bold 48px 'Segoe UI', 'Arial', sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            const grad = ctx.createLinearGradient(20, 30, 492, 80);
+            const col1 = pastelColors[idx % pastelColors.length];
+            const col2 = pastelColors[(idx+3) % pastelColors.length];
+            grad.addColorStop(0, col1);
+            grad.addColorStop(1, col2);
+            ctx.fillStyle = grad;
+            ctx.shadowColor = "#ff88aa";
+            ctx.shadowBlur = 22;
+            ctx.fillText(msg, canvasText.width/2, canvasText.height/2);
+            // pequeños detalles
+            ctx.font = "32px sans-serif";
+            ctx.fillStyle = "#fff0e0";
+            ctx.fillText("❤️", 70, 90);
+            ctx.fillText("✨", 430, 40);
+            
+            const texture = new THREE.CanvasTexture(canvasText);
+            const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true, opacity: 0.95 });
+            const sprite = new THREE.Sprite(spriteMat);
+            const scaleX = 42 + (idx % 3) * 4;
+            const scaleY = 13 + (idx % 2) * 2;
+            sprite.scale.set(scaleX, scaleY, 1);
+            
+            // distribución esférica
+            const radius = 170 + Math.random() * 110;
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(2 * Math.random() - 1);
+            sprite.position.x = radius * Math.sin(phi) * Math.cos(theta);
+            sprite.position.y = radius * Math.cos(phi);
+            sprite.position.z = radius * Math.sin(phi) * Math.sin(theta);
+            sprite.userData = {
+                radius: radius,
+                theta: theta,
+                phi: phi,
+                speedTheta: 0.0008 + Math.random() * 0.0012,
+                speedPhi: (Math.random() - 0.5) * 0.0006,
+                floatOffset: Math.random() * Math.PI * 2
+            };
+            textGroup.add(sprite);
+        });
+        
+        // ---- Partículas de polvo estelar alrededor del centro (para dar magia) ----
+        const dustCount = 1800;
+        const dustGeo = new THREE.BufferGeometry();
+        const dustPositions = new Float32Array(dustCount * 3);
+        for (let i = 0; i < dustCount; i++) {
+            const rad = 60 + Math.random() * 130;
+            const ang1 = Math.random() * Math.PI * 2;
+            const ang2 = Math.acos(2 * Math.random() - 1);
+            dustPositions[i*3] = rad * Math.sin(ang2) * Math.cos(ang1);
+            dustPositions[i*3+1] = rad * Math.sin(ang2) * Math.sin(ang1);
+            dustPositions[i*3+2] = rad * Math.cos(ang2);
+        }
+        dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPositions, 3));
+        const dustMat = new THREE.PointsMaterial({ color: 0xffaacc, size: 0.45, transparent: true, blending: THREE.AdditiveBlending });
+        const dustParticles = new THREE.Points(dustGeo, dustMat);
+        scene.add(dustParticles);
+        
+        // Luces para dar calidez y volumen
+        const ambientLight = new THREE.AmbientLight(0x221122);
+        scene.add(ambientLight);
+        const mainLight = new THREE.PointLight(0xff66aa, 1.2, 500);
+        mainLight.position.set(50, 60, 80);
+        scene.add(mainLight);
+        const backLight = new THREE.PointLight(0xff3399, 0.6);
+        backLight.position.set(-40, -30, -70);
+        scene.add(backLight);
+        const fillLight = new THREE.DirectionalLight(0xffaa88, 0.5);
+        fillLight.position.set(1, 2, 1);
+        scene.add(fillLight);
+        
+        // Animación de las estrellas de fondo (rotación lenta)
+        function animateBackgroundStars() {
+            starsField.rotation.y += 0.0002;
+            starsField.rotation.x += 0.0001;
+        }
+        
+        // Control de interacción (mouse / touch)
+        let dragging = false;
+        let lastX = 0, lastY = 0;
+        
+        function onPointerDown(e) {
+            dragging = true;
+            const clientX = e.clientX ?? (e.touches ? e.touches[0].clientX : 0);
+            const clientY = e.clientY ?? (e.touches ? e.touches[0].clientY : 0);
+            lastX = clientX;
+            lastY = clientY;
+        }
+        function onPointerMove(e) {
+            if (!dragging) return;
+            const clientX = e.clientX ?? (e.touches ? e.touches[0].clientX : 0);
+            const clientY = e.clientY ?? (e.touches ? e.touches[0].clientY : 0);
+            const dx = (clientX - lastX) / window.innerWidth;
+            const dy = (clientY - lastY) / window.innerHeight;
+            rotY -= dx * 2.6;
+            rotX = Math.max(-Math.PI / 2.5, Math.min(Math.PI / 2.5, rotX - dy * 2.2));
+            lastX = clientX;
+            lastY = clientY;
+        }
+        function onPointerUp() { dragging = false; }
+        
+        window.addEventListener("mousedown", onPointerDown);
+        window.addEventListener("mousemove", onPointerMove);
+        window.addEventListener("mouseup", onPointerUp);
+        window.addEventListener("touchstart", onPointerDown, { passive: false });
+        window.addEventListener("touchmove", onPointerMove, { passive: false });
+        window.addEventListener("touchend", onPointerUp);
+        
+        // Zoom con rueda y pellizco
+        window.addEventListener("wheel", (e) => {
+            targetDist += e.deltaY * 0.25;
+            targetDist = Math.max(180, Math.min(650, targetDist));
+        }, { passive: true });
+        
+        let pinchStart = 0;
+        window.addEventListener("touchmove", (e) => {
+            if (e.touches && e.touches.length === 2) {
+                e.preventDefault();
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const distance = Math.hypot(dx, dy);
+                if (pinchStart > 0) {
+                    targetDist += (pinchStart - distance) * 0.6;
+                    targetDist = Math.max(180, Math.min(650, targetDist));
+                }
+                pinchStart = distance;
+            }
+        }, { passive: false });
+        window.addEventListener("touchend", () => { pinchStart = 0; });
+        
+        // Animación principal
+        let time = 0;
+        
+        function animateLoveMessages() {
+            textGroup.children.forEach((child, idx) => {
+                // Rotación orbital gradual
+                const data = child.userData;
+                if (data) {
+                    let newTheta = data.theta + data.speedTheta;
+                    let newPhi = data.phi + data.speedPhi;
+                    // mantener phi dentro de rangos
+                    if (newPhi < 0.2) newPhi = 0.2;
+                    if (newPhi > Math.PI - 0.2) newPhi = Math.PI - 0.2;
+                    data.theta = newTheta;
+                    data.phi = newPhi;
+                    const r = data.radius;
+                    child.position.x = r * Math.sin(data.phi) * Math.cos(data.theta);
+                    child.position.y = r * Math.cos(data.phi);
+                    child.position.z = r * Math.sin(data.phi) * Math.sin(data.theta);
+                    // leve pulsación de opacidad
+                    child.material.opacity = 0.85 + Math.sin(time * 1.5 + idx) * 0.15;
+                    // rotación propia de cada texto (efecto sutil)
+                    child.material.rotation += 0.001;
+                    if (child.material.map) child.material.map.needsUpdate = true;
+                }
+            });
+        }
+        
+        function animateRingsAndGlow() {
+            ringOuter.rotation.z += 0.003;
+            ringInner.rotation.z -= 0.0025;
+            ringOuter.rotation.x = Math.PI/2 + Math.sin(time * 0.6) * 0.05;
+            ringInner.rotation.x = Math.PI/2 + 0.2 + Math.cos(time * 0.7) * 0.03;
+            // pulso del núcleo
+            const scalePulse = 1 + Math.sin(time * 3) * 0.03;
+            coreSphere.scale.set(scalePulse, scalePulse, scalePulse);
+            centerSprite.scale.set(68 * (1 + Math.sin(time * 3.2) * 0.02), 68 * (1 + Math.sin(time * 3.2) * 0.02), 1);
+            glowSprite.scale.set(520 + Math.sin(time * 2) * 25, 520 + Math.sin(time * 2) * 25, 1);
+            // partículas de polvo girando
+            dustParticles.rotation.y += 0.005;
+            dustParticles.rotation.x += 0.002;
+        }
+        
+        function updateCamera() {
+            currentDist += (targetDist - currentDist) * 0.07;
+            const cosX = Math.cos(rotX);
+            const sinX = Math.sin(rotX);
+            const cosY = Math.cos(rotY);
+            const sinY = Math.sin(rotY);
+            camera.position.x = currentDist * sinY * cosX;
+            camera.position.z = currentDist * cosY * cosX;
+            camera.position.y = currentDist * sinX;
+            camera.lookAt(0, 0, 0);
+        }
+        
+        // Pequeño efecto de estrellas fugaces o partículas extra (opcional)
+        const twinkleGeo = new THREE.BufferGeometry();
+        const twinkleCount = 800;
+        const twinklePos = [];
+        for (let i=0; i<twinkleCount; i++) {
+            twinklePos.push((Math.random() - 0.5) * 1800);
+            twinklePos.push((Math.random() - 0.5) * 1000);
+            twinklePos.push((Math.random() - 0.5) * 1800 - 600);
+        }
+        twinkleGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(twinklePos), 3));
+        const twinkleMat = new THREE.PointsMaterial({ color: 0xffccaa, size: 0.6, transparent: true, opacity: 0.5 });
+        const twinkles = new THREE.Points(twinkleGeo, twinkleMat);
+        scene.add(twinkles);
+        
+        function animateTwinkles() {
+            twinkles.rotation.y += 0.0005;
+            twinkles.rotation.x += 0.0003;
+        }
+        
+        // Bucle principal
+        function renderLoop() {
+            requestAnimationFrame(renderLoop);
+            time += 0.016; // aproximado
+            
+            animateBackgroundStars();
+            animateLoveMessages();
+            animateRingsAndGlow();
+            animateTwinkles();
+            updateCamera();
+            
+            renderer.render(scene, camera);
+        }
+        
+        renderLoop();
+        
+        // Ajustar tamaño de ventana
+        window.addEventListener("resize", onWindowResize, false);
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+        
+        // Intentar cargar audio automáticamente sin autoplay forzoso, pero si el usuario interactúa con la pantalla se puede iniciar
+        // Solo preparamos el loop, sin autoplay para evitar bloqueos del navegador.
+        // Mostrar dedicatoria con nombre (se puede editar)
+        const dedicatoriaDiv = document.getElementById("dedicatoriaText");
+        dedicatoriaDiv.innerHTML = "💖 Para mi estrella favorita 💖  •  Te amo infinito  •  💫";
+        
+        // Pequeña sorpresa: al hacer clic en la pantalla, efecto de partículas (visual)
+        canvas.addEventListener("click", (e) => {
+            const ripple = document.createElement("div");
+            ripple.style.position = "fixed";
+            ripple.style.left = e.clientX + "px";
+            ripple.style.top = e.clientY + "px";
+            ripple.style.width = "20px";
+            ripple.style.height = "20px";
+            ripple.style.borderRadius = "50%";
+            ripple.style.background = "radial-gradient(circle, #ff66aa, #ff2288)";
+            ripple.style.pointerEvents = "none";
+            ripple.style.transform = "translate(-50%, -50%) scale(0)";
+            ripple.style.transition = "transform 0.6s ease-out, opacity 0.8s";
+            ripple.style.zIndex = "2000";
+            document.body.appendChild(ripple);
+            requestAnimationFrame(() => {
+                ripple.style.transform = "translate(-50%, -50%) scale(8)";
+                ripple.style.opacity = "0";
+                setTimeout(() => ripple.remove(), 800);
+            });
+        });
+        
+        console.log("✨ Galaxia del Amor cargada - Dedicada con cariño ✨");
+    </script>
+</body>
+</html>
